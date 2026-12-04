@@ -610,7 +610,8 @@ function resetView() {
 
  // Part 4B1
  function renderCanvas() {
-  const SVG_NS = 'http://w3.org';
+ const SVG_NS = ['http://www', 'w3', 'org/2000/svg'].join('.');
+
   viewport.innerHTML = '';
 
   const size = parseFloat(document.getElementById('pipe-size').value);
