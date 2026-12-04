@@ -240,15 +240,12 @@ const BENDER_DATA = {
   greenlee: { 0.5: { r: 4.625, deduct: 5.0 }, 0.75: { r: 5.875, deduct: 6.0 }, 1: { r: 7.5, deduct: 8.0 } },
   gb:       { 0.5: { r: 4.5, deduct: 5.0 },   0.75: { r: 5.75, deduct: 6.0 },  1: { r: 7.375, deduct: 8.0 } }
 };
-
 let sketchMode = true;
 let isDrawing = false;
 let rawStroke = [];
-// vertices = [{ x, y }, ...] in world grid coordinates; segments[i] connects vertices[i] -> vertices[i+1]
-// segments[i] = { lengthIn: number, customMeasured: boolean }
-let vertices = [];
-let segments = [];
-let selectedSegIdx = null;
+// runs = [ { vertices: [{x,y},...], segments: [{lengthIn, customMeasured},...] }, ... ]
+let runs = [];
+let selectedRef = null; // { runIdx, segIdx }
 
 let viewScale = 1, viewPan = { x: 0, y: 0 };
 let isPanning = false, panStart = { x: 0, y: 0 };
@@ -256,7 +253,7 @@ let pinchStartDist = null, pinchStartScale = 1;
 
 const svg = document.getElementById('svg');
 const viewport = document.getElementById('viewport');
-const PX_PER_INCH = 6; // Initial sketch scale: 24px grid square = 4 inches
+const PX_PER_INCH = 6;
 
 function toFraction(val) {
   if (!isFinite(val)) return '0"';
@@ -289,7 +286,7 @@ function toggleSketchMode() {
   btn.textContent = sketchMode ? 'Sketch Design: ON' : 'Sketch Design: OFF (Pan)';
   btn.classList.toggle('active', sketchMode);
   document.getElementById('hint-pill').textContent = sketchMode
-    ? 'Sketch Design ON: Draw new run or start near green end-dot to continue extending'
+    ? 'Sketch Design ON: Start near a green dot to extend a pipe, or draw elsewhere for a 2nd pipe'
     : 'Pan & Edit Mode: Drag grid with 1 finger, pinch to zoom, or tap any leg to enter inches';
 }
 
@@ -301,7 +298,6 @@ function clientToWorld(cx, cy) {
   };
 }
 
-// Simplify crooked finger stroke using Ramer-Douglas-Peucker
 function simplifyPoints(pts, epsilon) {
   if (pts.length < 3) return pts;
   let maxDist = 0, idx = 0;
@@ -327,7 +323,6 @@ function simplifyPoints(pts, epsilon) {
   return [start, end];
 }
 
-// Snap segment angles to clean horizontal, vertical, or standard bender angles (10, 22.5, 30, 45, 60, 90)
 function snapAngleDeg(rawDeg) {
   const cardinals = [0, 90, 180, -90, -180];
   for (const c of cardinals) {
@@ -347,71 +342,88 @@ function snapAngleDeg(rawDeg) {
 
 function processDrawnStroke(stroke) {
   if (stroke.length < 2) return;
+  // Require at least a 22px drag so tapping the grid 1, 2, or 10 times NEVER alters or erases sketches
+  let pathPx = 0;
+  for (let i = 1; i < stroke.length; i++) {
+    pathPx += Math.hypot(stroke[i].x - stroke[i - 1].x, stroke[i].y - stroke[i - 1].y);
+  }
+  if (pathPx < 22 / viewScale) return;
+
   const simplified = simplifyPoints(stroke, 18 / viewScale);
   if (simplified.length < 2) return;
 
-  // Check if user started near the end of an existing path to extend continuously
-  let extending = false;
-  if (vertices.length >= 2) {
-    const lastV = vertices[vertices.length - 1];
-    const distToEnd = Math.hypot(simplified[0].x - lastV.x, simplified[0].y - lastV.y);
-    if (distToEnd <= 45 / viewScale) {
-      extending = true;
+  // Check if starting near the green end-node of ANY existing conduit run to extend it
+  let targetRunIdx = -1;
+  let bestDist = 48 / viewScale;
+  for (let rIdx = 0; rIdx < runs.length; rIdx++) {
+    const vList = runs[rIdx].vertices;
+    if (vList.length >= 2) {
+      const lastV = vList[vList.length - 1];
+      const d = Math.hypot(simplified[0].x - lastV.x, simplified[0].y - lastV.y);
+      if (d <= bestDist) {
+        bestDist = d;
+        targetRunIdx = rIdx;
+      }
     }
   }
 
-  if (!extending) {
-    vertices = [{ x: simplified[0].x, y: simplified[0].y }];
-    segments = [];
-    selectedSegIdx = null;
+  // If not near any existing green end-dot, start a brand-new separate conduit run without deleting prior runs!
+  if (targetRunIdx === -1) {
+    runs.push({
+      vertices: [{ x: simplified[0].x, y: simplified[0].y }],
+      segments: []
+    });
+    targetRunIdx = runs.length - 1;
   }
 
+  const run = runs[targetRunIdx];
   for (let i = 1; i < simplified.length; i++) {
-    const prev = vertices[vertices.length - 1];
+    const prev = run.vertices[run.vertices.length - 1];
     const rawDx = simplified[i].x - prev.x;
     const rawDy = simplified[i].y - prev.y;
     const rawLenPx = Math.hypot(rawDx, rawDy);
-    if (rawLenPx < 14) continue;
+    if (rawLenPx < 14 / viewScale) continue;
 
     const rawDeg = Math.atan2(rawDy, rawDx) * 180 / Math.PI;
     const snappedDeg = snapAngleDeg(rawDeg);
     const rad = snappedDeg * Math.PI / 180;
 
-    const nextV = {
+    run.vertices.push({
       x: prev.x + Math.cos(rad) * rawLenPx,
       y: prev.y + Math.sin(rad) * rawLenPx
-    };
+    });
     const estInches = Math.max(2, Math.round((rawLenPx / PX_PER_INCH) * 2) / 2);
-    vertices.push(nextV);
-    segments.push({ lengthIn: estInches, customMeasured: false });
+    run.segments.push({ lengthIn: estInches, customMeasured: false });
   }
 
-  if (segments.length > 0) {
-    selectSegment(segments.length - 1);
+  if (run.segments.length === 0) {
+    runs.splice(targetRunIdx, 1);
+  } else {
+    selectSegment(targetRunIdx, run.segments.length - 1);
   }
   recalculate();
 }
 
-function selectSegment(idx) {
-  selectedSegIdx = idx;
+function selectSegment(runIdx, segIdx) {
+  if (runIdx === null || segIdx === null || !runs[runIdx] || !runs[runIdx].segments[segIdx]) {
+    selectedRef = null;
+    document.getElementById('editor-controls').style.display = 'none';
+    document.getElementById('editor-title').textContent = 'Tap any straight leg or stub on any pipe run to enter exact inches';
+    return;
+  }
+
+  selectedRef = { runIdx, segIdx };
   const bar = document.getElementById('editor-controls');
   const title = document.getElementById('editor-title');
   const angleWrap = document.getElementById('edit-angle-wrap');
 
-  if (idx === null || !segments[idx]) {
-    bar.style.display = 'none';
-    title.textContent = 'Tap any straight leg, stub, or bend label on the grid to input exact inches';
-    return;
-  }
-
   bar.style.display = 'flex';
-  title.textContent = `Editing Leg #${idx + 1}:`;
-  document.getElementById('edit-len').value = segments[idx].lengthIn;
+  title.textContent = `Pipe #${runIdx + 1} • Leg #${segIdx + 1}:`;
+  document.getElementById('edit-len').value = runs[runIdx].segments[segIdx].lengthIn;
 
-  // Show angle selector if this segment is angled relative to previous segment
-  if (idx > 0) {
+  if (segIdx > 0) {
     angleWrap.style.display = 'inline-flex';
-    const bAngle = Math.round(getBendAngleAtVertex(idx) * 10) / 10;
+    const bAngle = Math.round(getBendAngleAtVertex(runs[runIdx].vertices, segIdx) * 10) / 10;
     const sel = document.getElementById('edit-angle');
     let matched = false;
     for (const opt of sel.options) {
@@ -424,21 +436,25 @@ function selectSegment(idx) {
 }
 
 function applySegmentEdit() {
-  if (selectedSegIdx === null || !segments[selectedSegIdx]) return;
+  if (!selectedRef) return;
+  const run = runs[selectedRef.runIdx];
+  if (!run || !run.segments[selectedRef.segIdx]) return;
   const val = parseFloat(document.getElementById('edit-len').value);
   if (val > 0) {
-    segments[selectedSegIdx].lengthIn = val;
-    segments[selectedSegIdx].customMeasured = true;
+    run.segments[selectedRef.segIdx].lengthIn = val;
+    run.segments[selectedRef.segIdx].customMeasured = true;
     recalculate();
   }
 }
 
 function applyAngleEdit() {
-  if (selectedSegIdx === null || selectedSegIdx < 1) return;
+  if (!selectedRef || selectedRef.segIdx < 1) return;
+  const run = runs[selectedRef.runIdx];
+  const sIdx = selectedRef.segIdx;
   const targetBend = parseFloat(document.getElementById('edit-angle').value);
-  const v0 = vertices[selectedSegIdx - 1];
-  const v1 = vertices[selectedSegIdx];
-  const v2 = vertices[selectedSegIdx + 1];
+  const v0 = run.vertices[sIdx - 1];
+  const v1 = run.vertices[sIdx];
+  const v2 = run.vertices[sIdx + 1];
   const prevDir = Math.atan2(v1.y - v0.y, v1.x - v0.x);
   const currDir = Math.atan2(v2.y - v1.y, v2.x - v1.x);
   let turnSign = Math.sin(currDir - prevDir) >= 0 ? 1 : -1;
@@ -447,16 +463,16 @@ function applyAngleEdit() {
 
   const dx = (v1.x + Math.cos(newDir) * lenPx) - v2.x;
   const dy = (v1.y + Math.sin(newDir) * lenPx) - v2.y;
-  for (let i = selectedSegIdx + 1; i < vertices.length; i++) {
-    vertices[i].x += dx;
-    vertices[i].y += dy;
+  for (let i = sIdx + 1; i < run.vertices.length; i++) {
+    run.vertices[i].x += dx;
+    run.vertices[i].y += dy;
   }
   recalculate();
 }
 
-function getBendAngleAtVertex(vIdx) {
-  if (vIdx <= 0 || vIdx >= vertices.length - 1) return 0;
-  const a = vertices[vIdx - 1], b = vertices[vIdx], c = vertices[vIdx + 1];
+function getBendAngleAtVertex(vList, vIdx) {
+  if (vIdx <= 0 || vIdx >= vList.length - 1) return 0;
+  const a = vList[vIdx - 1], b = vList[vIdx], c = vList[vIdx + 1];
   const dir1 = Math.atan2(b.y - a.y, b.x - a.x);
   const dir2 = Math.atan2(c.y - b.y, c.x - b.x);
   let diff = Math.abs((dir2 - dir1) * 180 / Math.PI);
@@ -465,49 +481,51 @@ function getBendAngleAtVertex(vIdx) {
 }
 
 function undoSegment() {
-  if (segments.length === 0) return;
+  if (runs.length === 0) return;
 
-  // If a specific line is selected, remove that line and reconnect the remaining pipe
-  if (selectedSegIdx !== null && segments[selectedSegIdx]) {
-    if (segments.length === 1) {
-      clearSketch();
-      return;
-    }
-    const idx = selectedSegIdx;
-    const vStart = vertices[idx];
-    const vEnd = vertices[idx + 1];
-    const dx = vEnd.x - vStart.x;
-    const dy = vEnd.y - vStart.y;
+  // If a specific line is selected, remove that exact line
+  if (selectedRef && runs[selectedRef.runIdx]) {
+    const rIdx = selectedRef.runIdx;
+    const sIdx = selectedRef.segIdx;
+    const run = runs[rIdx];
 
-    segments.splice(idx, 1);
-    vertices.splice(idx + 1, 1);
-    for (let i = idx + 1; i < vertices.length; i++) {
-      vertices[i].x -= dx;
-      vertices[i].y -= dy;
+    if (run.segments.length <= 1) {
+      runs.splice(rIdx, 1);
+    } else {
+      const vStart = run.vertices[sIdx];
+      const vEnd = run.vertices[sIdx + 1];
+      const dx = vEnd.x - vStart.x;
+      const dy = vEnd.y - vStart.y;
+      run.segments.splice(sIdx, 1);
+      run.vertices.splice(sIdx + 1, 1);
+      for (let i = sIdx + 1; i < run.vertices.length; i++) {
+        run.vertices[i].x -= dx;
+        run.vertices[i].y -= dy;
+      }
     }
-    selectedSegIdx = null;
-    selectSegment(null);
+    selectSegment(null, null);
     recalculate();
     return;
   }
 
-  // Otherwise undo the most recently drawn line
-  segments.pop();
-  vertices.pop();
-  if (segments.length === 0) vertices = [];
-  selectedSegIdx = null;
-  selectSegment(null);
+  // Otherwise undo the last segment on the most recent run
+  const lastRun = runs[runs.length - 1];
+  lastRun.segments.pop();
+  lastRun.vertices.pop();
+  if (lastRun.segments.length === 0) {
+    runs.pop();
+  }
+  selectSegment(null, null);
   recalculate();
 }
 
 function clearSketch() {
-  vertices = [];
-  segments = [];
+  runs = [];
   rawStroke = [];
-  selectedSegIdx = null;
-  selectSegment(null);
+  selectSegment(null, null);
   recalculate();
 }
+
 
  // PART 4A 
 function recalculate() {
@@ -516,56 +534,52 @@ function recalculate() {
   const rad = (d) => d * Math.PI / 180;
   const bendGain = (deg) => 2 * specs.r * Math.tan(rad(deg / 2)) - (specs.r * rad(deg));
 
-  let sumLegs = 0;
-  let totalShrink = 0;
-  let totalGain = 0;
-  let totalDeg = 0;
-  let marks = [];
-  let runningTape = 0;
-  let bendCount = 0;
+  // Focus summary on the currently selected pipe run (or the most recent pipe run)
+  const activeRunIdx = (selectedRef && runs[selectedRef.runIdx]) ? selectedRef.runIdx : (runs.length - 1);
+  const activeRun = activeRunIdx >= 0 ? runs[activeRunIdx] : null;
 
-  for (let i = 0; i < segments.length; i++) {
-    const segLen = segments[i].lengthIn;
-    sumLegs += segLen;
+  let sumLegs = 0, totalShrink = 0, totalGain = 0, totalDeg = 0;
+  let marks = [], runningTape = 0, bendCount = 0;
 
-    if (i < segments.length - 1) {
-      const deg = getBendAngleAtVertex(i + 1);
-      if (deg >= 5) {
-        bendCount++;
-        totalDeg += deg;
-        const g = bendGain(deg);
-        totalGain += g;
+  if (activeRun) {
+    for (let i = 0; i < activeRun.segments.length; i++) {
+      const segLen = activeRun.segments[i].lengthIn;
+      sumLegs += segLen;
 
-        let markPos = 0;
-        let notch = 'Arrow';
-        let note = `${Math.round(deg * 10) / 10}° Bend`;
+      if (i < activeRun.segments.length - 1) {
+        const deg = getBendAngleAtVertex(activeRun.vertices, i + 1);
+        if (deg >= 5) {
+          bendCount++;
+          totalDeg += deg;
+          totalGain += bendGain(deg);
 
-        if (Math.abs(deg - 90) <= 3) {
-          if (i === 0) {
-            markPos = Math.max(0.5, segLen - specs.deduct - conn);
-            notch = 'Arrow';
-            note = '90° Stub (Hook toward start)';
+          let markPos = 0, notch = 'Arrow', note = `${Math.round(deg * 10) / 10}° Bend`;
+          if (Math.abs(deg - 90) <= 3) {
+            if (i === 0) {
+              markPos = Math.max(0.5, segLen - specs.deduct - conn);
+              notch = 'Arrow';
+              note = '90° Stub (Hook toward start)';
+            } else {
+              markPos = Math.max(0.5, runningTape + segLen - specs.deduct - conn);
+              notch = 'Star / Rim';
+              note = 'Back-to-Back 90° (Hook away)';
+            }
           } else {
-            markPos = Math.max(0.5, runningTape + segLen - specs.deduct - conn);
-            notch = 'Star / Rim';
-            note = 'Back-to-Back 90° (Hook away)';
+            const rise = segLen * Math.sin(rad(deg));
+            const shrink = rise * Math.tan(rad(deg / 2));
+            totalShrink += shrink;
+            markPos = Math.max(0.5, runningTape + shrink - conn);
+            notch = 'Arrow';
+            note = `${Math.round(deg * 10) / 10}° Bend (Rotate 180° if offset)`;
           }
-        } else {
-          const rise = segLen * Math.sin(rad(deg));
-          const shrink = rise * Math.tan(rad(deg / 2));
-          totalShrink += shrink;
-          markPos = Math.max(0.5, runningTape + shrink - conn);
-          notch = 'Arrow';
-          note = `${Math.round(deg * 10) / 10}° Bend (Rotate 180° if offset)`;
+          marks.push({ dist: markPos, label: `Bend #${bendCount}`, notch, note });
         }
-
-        marks.push({ dist: markPos, label: `Bend #${bendCount}`, notch, note });
       }
+      runningTape += segLen;
     }
-    runningTape += segLen;
   }
 
-  const requiredStick = Math.max(0, sumLegs + totalShrink - totalGain - conn);
+  const requiredStick = activeRun ? Math.max(0, sumLegs + totalShrink - totalGain - conn) : 0;
   const sticksNeeded = requiredStick > 0 ? Math.ceil(requiredStick / 120) : 0;
 
   const necBadge = document.getElementById('nec-badge');
@@ -576,16 +590,16 @@ function recalculate() {
   cardTotal.className = sticksNeeded > 1 ? 'card multi' : 'card highlight';
   document.getElementById('val-total').textContent = requiredStick > 0 ? toFraction(requiredStick) : '0"';
   document.getElementById('sub-total').textContent = requiredStick > 0
-    ? `${toFeetInches(requiredStick)} exact cut length`
+    ? `Pipe #${activeRunIdx + 1}: ${toFeetInches(requiredStick)} cut`
     : 'Draw a line or tap legs to enter inches';
 
   if (sticksNeeded === 0) {
     document.getElementById('val-sticks').textContent = '—';
-    document.getElementById('sub-sticks').textContent = 'Based on 10\' (120") standard sticks';
+    document.getElementById('sub-sticks').textContent = `${runs.length} pipe run${runs.length === 1 ? '' : 's'} on grid`;
   } else if (sticksNeeded === 1) {
     const scrap = 120 - requiredStick;
     document.getElementById('val-sticks').textContent = '1 Stick (10\')';
-    document.getElementById('sub-sticks').textContent = `${toFraction(scrap)} leftover remnant`;
+    document.getElementById('sub-sticks').textContent = `${toFraction(scrap)} leftover (${runs.length} pipe${runs.length === 1 ? '' : 's'} total)`;
   } else {
     const extra = requiredStick - (sticksNeeded - 1) * 120;
     document.getElementById('val-sticks').textContent = `${sticksNeeded} Sticks + ${sticksNeeded - 1} Coupling`;
@@ -593,7 +607,7 @@ function recalculate() {
   }
 
   document.getElementById('val-shrink').textContent = toFraction(totalShrink);
-  document.getElementById('sub-bends').textContent = `${bendCount} bend${bendCount === 1 ? '' : 's'} detected`;
+  document.getElementById('sub-bends').textContent = `${bendCount} bend${bendCount === 1 ? '' : 's'} on Pipe #${Math.max(1, activeRunIdx + 1)}`;
   document.getElementById('val-gain').textContent = toFraction(totalGain);
   document.getElementById('sub-shoe').textContent = `90° Deduct: ${toFraction(specs.deduct)}`;
 
@@ -636,10 +650,8 @@ function resetView() {
   applyViewportTransform();
 }
 
- // Part 4B1
- function renderCanvas() {
- const SVG_NS = ['http://www', 'w3', 'org/2000/svg'].join('.');
-
+function renderCanvas() {
+  const SVG_NS = ['http://www', 'w3', 'org/2000/svg'].join('.');
   viewport.innerHTML = '';
 
   const size = parseFloat(document.getElementById('pipe-size').value);
@@ -656,113 +668,114 @@ function resetView() {
     viewport.appendChild(rawLine);
   }
 
-  if (vertices.length < 2) return;
+  runs.forEach((run, rIdx) => {
+    if (run.vertices.length < 2) return;
+    const isRunActive = (selectedRef && selectedRef.runIdx === rIdx) || (!selectedRef && rIdx === runs.length - 1);
 
-  const ptsStr = vertices.map(v => `${v.x},${v.y}`).join(' ');
-  const shadow = document.createElementNS(SVG_NS, 'polyline');
-  shadow.setAttribute('points', ptsStr);
-  shadow.setAttribute('fill', 'none');
-  shadow.setAttribute('stroke', '#020617');
-  shadow.setAttribute('stroke-width', strokeW + 5);
-  shadow.setAttribute('stroke-linejoin', 'round');
-  shadow.setAttribute('stroke-linecap', 'round');
-  viewport.appendChild(shadow);
+    const ptsStr = run.vertices.map(v => `${v.x},${v.y}`).join(' ');
+    const shadow = document.createElementNS(SVG_NS, 'polyline');
+    shadow.setAttribute('points', ptsStr);
+    shadow.setAttribute('fill', 'none');
+    shadow.setAttribute('stroke', '#020617');
+    shadow.setAttribute('stroke-width', strokeW + 5);
+    shadow.setAttribute('stroke-linejoin', 'round');
+    shadow.setAttribute('stroke-linecap', 'round');
+    viewport.appendChild(shadow);
 
-  const pipe = document.createElementNS(SVG_NS, 'polyline');
-  pipe.setAttribute('points', ptsStr);
-  pipe.setAttribute('fill', 'none');
-  pipe.setAttribute('stroke', '#38bdf8');
-  pipe.setAttribute('stroke-width', strokeW);
-  pipe.setAttribute('stroke-linejoin', 'round');
-  pipe.setAttribute('stroke-linecap', 'round');
-  viewport.appendChild(pipe);
+    const pipe = document.createElementNS(SVG_NS, 'polyline');
+    pipe.setAttribute('points', ptsStr);
+    pipe.setAttribute('fill', 'none');
+    pipe.setAttribute('stroke', isRunActive ? '#38bdf8' : '#64748b');
+    pipe.setAttribute('stroke-width', strokeW);
+    pipe.setAttribute('stroke-linejoin', 'round');
+    pipe.setAttribute('stroke-linecap', 'round');
+    viewport.appendChild(pipe);
 
-  for (let i = 0; i < segments.length; i++) {
-    const v1 = vertices[i], v2 = vertices[i + 1];
-    const isSel = (i === selectedSegIdx);
+    for (let i = 0; i < run.segments.length; i++) {
+      const v1 = run.vertices[i], v2 = run.vertices[i + 1];
+      const isSel = (selectedRef && selectedRef.runIdx === rIdx && selectedRef.segIdx === i);
 
-    const hit = document.createElementNS(SVG_NS, 'line');
-    hit.setAttribute('x1', v1.x); hit.setAttribute('y1', v1.y);
-    hit.setAttribute('x2', v2.x); hit.setAttribute('y2', v2.y);
-    hit.setAttribute('stroke', isSel ? 'rgba(251, 191, 36, 0.35)' : 'transparent');
-    hit.setAttribute('stroke-width', '28');
-    hit.setAttribute('stroke-linecap', 'round');
-    hit.style.cursor = 'pointer';
-    hit.addEventListener('click', (e) => {
-      e.stopPropagation();
-      selectSegment(i);
-      renderCanvas();
-    });
-    viewport.appendChild(hit);
+      const hit = document.createElementNS(SVG_NS, 'line');
+      hit.setAttribute('x1', v1.x); hit.setAttribute('y1', v1.y);
+      hit.setAttribute('x2', v2.x); hit.setAttribute('y2', v2.y);
+      hit.setAttribute('stroke', isSel ? 'rgba(251, 191, 36, 0.35)' : 'transparent');
+      hit.setAttribute('stroke-width', '28');
+      hit.setAttribute('stroke-linecap', 'round');
+      hit.style.cursor = 'pointer';
+      hit.addEventListener('click', (e) => {
+        e.stopPropagation();
+        selectSegment(rIdx, i);
+        recalculate();
+      });
+      viewport.appendChild(hit);
 
-    const mx = (v1.x + v2.x) / 2;
-    const my = (v1.y + v2.y) / 2;
-    const badgeW = 68, badgeH = 22;
+      const mx = (v1.x + v2.x) / 2;
+      const my = (v1.y + v2.y) / 2;
+      const badgeW = 68, badgeH = 22;
 
-    const pill = document.createElementNS(SVG_NS, 'rect');
-    pill.setAttribute('x', mx - badgeW / 2);
-    pill.setAttribute('y', my - badgeH / 2 - 14);
-    pill.setAttribute('width', badgeW);
-    pill.setAttribute('height', badgeH);
-    pill.setAttribute('rx', '6');
-    pill.setAttribute('fill', isSel ? '#d97706' : '#1e293b');
-    pill.setAttribute('stroke', isSel ? '#fde68a' : '#475569');
-    pill.setAttribute('stroke-width', '1.5');
-    pill.style.cursor = 'pointer';
-    pill.addEventListener('click', (e) => {
-      e.stopPropagation();
-      selectSegment(i);
-      renderCanvas();
-    });
-    viewport.appendChild(pill);
+      const pill = document.createElementNS(SVG_NS, 'rect');
+      pill.setAttribute('x', mx - badgeW / 2);
+      pill.setAttribute('y', my - badgeH / 2 - 14);
+      pill.setAttribute('width', badgeW);
+      pill.setAttribute('height', badgeH);
+      pill.setAttribute('rx', '6');
+      pill.setAttribute('fill', isSel ? '#d97706' : '#1e293b');
+      pill.setAttribute('stroke', isSel ? '#fde68a' : '#475569');
+      pill.setAttribute('stroke-width', '1.5');
+      pill.style.cursor = 'pointer';
+      pill.addEventListener('click', (e) => {
+        e.stopPropagation();
+        selectSegment(rIdx, i);
+        recalculate();
+      });
+      viewport.appendChild(pill);
 
-    const txt = document.createElementNS(SVG_NS, 'text');
-    txt.setAttribute('x', mx);
-    txt.setAttribute('y', my - 10);
-    txt.setAttribute('text-anchor', 'middle');
-    txt.setAttribute('fill', '#f8fafc');
-    txt.setAttribute('font-size', '11');
-    txt.setAttribute('font-weight', '800');
-    txt.setAttribute('pointer-events', 'none');
-    txt.textContent = toFraction(segments[i].lengthIn);
-    viewport.appendChild(txt);
-  }
+      const txt = document.createElementNS(SVG_NS, 'text');
+      txt.setAttribute('x', mx);
+      txt.setAttribute('y', my - 10);
+      txt.setAttribute('text-anchor', 'middle');
+      txt.setAttribute('fill', '#f8fafc');
+      txt.setAttribute('font-size', '11');
+      txt.setAttribute('font-weight', '800');
+      txt.setAttribute('pointer-events', 'none');
+      txt.textContent = toFraction(run.segments[i].lengthIn);
+      viewport.appendChild(txt);
+    }
 
-  for (let i = 1; i < vertices.length - 1; i++) {
-    const v = vertices[i];
-    const deg = Math.round(getBendAngleAtVertex(i) * 10) / 10;
-    const bTxt = document.createElementNS(SVG_NS, 'text');
-    bTxt.setAttribute('x', v.x);
-    bTxt.setAttribute('y', v.y + 18);
-    bTxt.setAttribute('text-anchor', 'middle');
-    bTxt.setAttribute('fill', '#fbbf24');
-    bTxt.setAttribute('font-size', '11');
-    bTxt.setAttribute('font-weight', '800');
-    bTxt.setAttribute('pointer-events', 'none');
-    bTxt.textContent = `${deg}°`;
-    viewport.appendChild(bTxt);
-  }
+    for (let i = 1; i < run.vertices.length - 1; i++) {
+      const v = run.vertices[i];
+      const deg = Math.round(getBendAngleAtVertex(run.vertices, i) * 10) / 10;
+      const bTxt = document.createElementNS(SVG_NS, 'text');
+      bTxt.setAttribute('x', v.x);
+      bTxt.setAttribute('y', v.y + 18);
+      bTxt.setAttribute('text-anchor', 'middle');
+      bTxt.setAttribute('fill', '#fbbf24');
+      bTxt.setAttribute('font-size', '11');
+      bTxt.setAttribute('font-weight', '800');
+      bTxt.setAttribute('pointer-events', 'none');
+      bTxt.textContent = `${deg}°`;
+      viewport.appendChild(bTxt);
+    }
 
-  const startNode = document.createElementNS(SVG_NS, 'circle');
-  startNode.setAttribute('cx', vertices[0].x);
-  startNode.setAttribute('cy', vertices[0].y);
-  startNode.setAttribute('r', '7');
-  startNode.setAttribute('fill', '#3b82f6');
-  startNode.setAttribute('stroke', '#fff');
-  startNode.setAttribute('stroke-width', '2');
-  viewport.appendChild(startNode);
-
-  const endV = vertices[vertices.length - 1];
-  const endNode = document.createElementNS(SVG_NS, 'circle');
-  endNode.setAttribute('cx', endV.x);
-  endNode.setAttribute('cy', endV.y);
-  endNode.setAttribute('r', '9');
-  endNode.setAttribute('fill', '#22c55e');
-  endNode.setAttribute('stroke', '#ffffff');
-  endNode.setAttribute('stroke-width', '2.5');
-  viewport.appendChild(endNode);
+    const startNode = document.createElementNS(SVG_NS, 'circle');
+    startNode.setAttribute('cx', run.vertices[0].x);
+    startNode.setAttribute('cy', run.vertices[0].y);
+    startNode.setAttribute('r', '7');
+startNode.setAttribute('fill', '#3b82f6');
+startNode.setAttribute('stroke', '#fff');
+startNode.setAttribute('stroke-width', '2');
+viewport.appendChild(startNode);
+const endV = run.vertices[run.vertices.length - 1];
+const endNode = document.createElementNS(SVG_NS, 'circle');
+endNode.setAttribute('cx', endV.x);
+endNode.setAttribute('cy', endV.y);
+endNode.setAttribute('r', '9');
+endNode.setAttribute('fill', '#22c55e');
+endNode.setAttribute('stroke', '#ffffff');
+endNode.setAttribute('stroke-width', '2.5');
+viewport.appendChild(endNode);
+});
 }
-
 
  //Part 4B2
 let touchStartPos = null;
@@ -878,14 +891,15 @@ window.addEventListener('touchend', (e) => {
   }
 });
 svg.addEventListener('click', () => {
-  if (selectedSegIdx !== null) {
-    selectedSegIdx = null;
-    selectSegment(null);
-    renderCanvas();
+  if (selectedRef !== null) {
+    selectSegment(null, null);
+    recalculate();
   }
 });
+
 recalculate();
 </script>
 </body>
 </html>
+
 
