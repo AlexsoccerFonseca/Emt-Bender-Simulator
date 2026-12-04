@@ -1,0 +1,755 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="EMT Bender">
+<title>EMT Conduit Bending Simulator &amp; Layout Calc</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: #0f141e;
+    color: #e2e8f0;
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+  }
+  header {
+    background: #1a2232;
+    padding: 12px 16px;
+    border-bottom: 1px solid #334155;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+  header h1 { margin: 0; font-size: 16px; font-weight: 800; color: #f8fafc; }
+  .badge-nec {
+    background: #1e293b;
+    border: 1px solid #38bdf8;
+    color: #38bdf8;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .badge-nec.warn { border-color: #ef4444; color: #fca5a5; background: #450a0a; }
+  .main-grid { display: grid; grid-template-columns: 340px 1fr; flex: 1; }
+  @media (max-width: 860px) { .main-grid { grid-template-columns: 1fr; } }
+  .controls {
+    background: #151c28;
+    padding: 14px;
+    border-right: 1px solid #293548;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    overflow-y: auto;
+  }
+  .section-title {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+    color: #94a3b8;
+    font-weight: 700;
+    margin-bottom: 4px;
+  }
+  .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: #cbd5e1; }
+  select, input[type="number"] {
+    background: #0f172a;
+    color: #f8fafc;
+    border: 1px solid #475569;
+    border-radius: 7px;
+    padding: 8px 10px;
+    font-size: 14px;
+    font-weight: 600;
+    width: 100%;
+  }
+  select:focus, input:focus { outline: none; border-color: #38bdf8; }
+  .angle-pills { display: flex; flex-wrap: wrap; gap: 5px; }
+  .pill {
+    background: #1e293b;
+    color: #e2e8f0;
+    border: 1px solid #475569;
+    padding: 6px 10px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .pill.active { background: #2563eb; border-color: #60a5fa; color: #fff; }
+  .shoe-info {
+    background: #0f172a;
+    border: 1px solid #334155;
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-size: 12px;
+    color: #94a3b8;
+    display: flex;
+    justify-content: space-between;
+  }
+  .shoe-info strong { color: #f8fafc; }
+  .workspace { display: flex; flex-direction: column; background: #0b0f17; }
+  .summary-cards {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+    padding: 12px 14px;
+    background: #131a26;
+    border-bottom: 1px solid #293548;
+  }
+  @media (max-width: 600px) { .summary-cards { grid-template-columns: repeat(2, 1fr); } }
+  .card { background: #1e293b; border: 1px solid #334155; border-radius: 8px; padding: 8px 10px; }
+  .card.highlight { background: #172554; border-color: #3b82f6; }
+  .card.alert { background: #450a0a; border-color: #ef4444; }
+  .card-label { font-size: 10px; text-transform: uppercase; color: #94a3b8; font-weight: 700; }
+  .card-val { font-size: 16px; font-weight: 800; color: #f8fafc; margin-top: 2px; }
+  .card-sub { font-size: 11px; color: #38bdf8; margin-top: 1px; }
+  .marks-bar {
+    padding: 10px 14px;
+    background: #0f172a;
+    border-bottom: 1px solid #1e293b;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+  .mark-chip { background: #1e293b; border-left: 3px solid #f59e0b; padding: 5px 9px; border-radius: 5px; font-size: 12px; }
+  .mark-chip strong { color: #fbbf24; }
+  .mark-chip span { color: #94a3b8; font-size: 11px; display: block; }
+  .canvas-toolbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 8px 14px;
+    background: #161e2e;
+    border-bottom: 1px solid #293548;
+    font-size: 12px;
+    color: #94a3b8;
+  }
+  .zoom-btns { display: flex; gap: 6px; }
+  .zoom-btns button {
+    background: #283548;
+    color: #f8fafc;
+    border: 1px solid #475569;
+    padding: 5px 10px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  #canvas-wrap {
+    position: relative;
+    flex: 1;
+    min-height: 400px;
+    background-image:
+      linear-gradient(to right, #161e2e 1px, transparent 1px),
+      linear-gradient(to bottom, #161e2e 1px, transparent 1px);
+    background-size: 24px 24px;
+    overflow: hidden;
+    touch-action: none;
+  }
+  svg { width: 100%; height: 100%; display: block; touch-action: none; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>EMT Conduit Bending Simulator</h1>
+  <div id="nec-badge" class="badge-nec">NEC Bends: 90° / 360° Max</div>
+</header>
+
+<div class="main-grid">
+  <div class="controls">
+    <div>
+      <div class="section-title">1. Conduit &amp; Bender Shoe</div>
+      <div class="row-2">
+        <label>EMT Size
+          <select id="pipe-size" onchange="updateAll()">
+            <option value="0.5">1/2" EMT</option>
+            <option value="0.75">3/4" EMT</option>
+            <option value="1">1" EMT</option>
+          </select>
+        </label>
+        <label>Bender Brand
+          <select id="bender-brand" onchange="updateAll()">
+            <option value="klein">Klein Tools</option>
+            <option value="ideal">Ideal</option>
+            <option value="greenlee">Greenlee</option>
+            <option value="gb">Gardner Bender</option>
+            <option value="custom">Custom Radius</option>
+          </select>
+        </label>
+      </div>
+      <div id="custom-rad-row" style="display:none; margin-top:8px;">
+        <label>Custom Centerline Radius (inches)
+          <input type="number" id="custom-radius" value="5" step="0.25" min="2" max="24" oninput="updateAll()">
+        </label>
+      </div>
+      <div class="shoe-info" style="margin-top:8px;">
+        <span>Radius: <strong id="spec-rad">4.5"</strong></span>
+        <span>90° Deduct: <strong id="spec-deduct">5"</strong></span>
+        <span>90° Gain: <strong id="spec-gain">2 5/8"</strong></span>
+      </div>
+    </div>
+
+    <div>
+      <div class="section-title">2. Bend Type &amp; Angle</div>
+      <div class="row-2">
+        <label>Bend Pattern
+          <select id="bend-type" onchange="onBendTypeChange()">
+            <option value="stub90">90° Stub-Up</option>
+            <option value="b2b90">Back-to-Back 90°</option>
+            <option value="offset">Offset Bend</option>
+            <option value="saddle3">3-Point Saddle</option>
+            <option value="saddle4">4-Point Saddle</option>
+            <option value="kick90">Kick 90°</option>
+          </select>
+        </label>
+        <label>Connector Offset
+          <select id="conn-offset" onchange="updateAll()">
+            <option value="0">0" (Raw Pipe End)</option>
+            <option value="0.5">1/2" (Box / Connector)</option>
+            <option value="0.625">5/8" (3/4" Connector)</option>
+            <option value="0.75">3/4" (1" Connector)</option>
+          </select>
+        </label>
+      </div>
+
+      <div style="margin-top:8px;">
+        <div class="section-title">Bending Angle</div>
+        <div class="angle-pills" id="angle-pills">
+          <button type="button" class="pill" onclick="setAngle(10)">10°</button>
+          <button type="button" class="pill" onclick="setAngle(22.5)">22.5°</button>
+          <button type="button" class="pill active" onclick="setAngle(30)">30°</button>
+          <button type="button" class="pill" onclick="setAngle(45)">45°</button>
+          <button type="button" class="pill" onclick="setAngle(60)">60°</button>
+          <button type="button" class="pill" onclick="setAngle(90)">90°</button>
+        </div>
+        <div style="margin-top:6px;">
+          <label>Custom Angle (°)
+            <input type="number" id="bend-angle" value="90" step="0.5" min="5" max="90" oninput="syncAnglePills(); updateAll()">
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div class="section-title">3. Field Measurements (Inches)</div>
+      <div class="row-2">
+        <label>Starting Leg
+          <input type="number" id="start-leg" value="14" step="0.25" min="1" max="110" oninput="updateAll()">
+        </label>
+        <label>Finishing Leg / Stub
+          <input type="number" id="end-leg" value="18" step="0.25" min="1" max="110" oninput="updateAll()">
+        </label>
+      </div>
+      <div class="row-2" style="margin-top:8px;">
+        <label>Obstacle Height (Rise)
+          <input type="number" id="obs-height" value="4" step="0.25" min="0.5" max="48" oninput="updateAll()">
+        </label>
+        <label>Obstacle Width
+          <input type="number" id="obs-width" value="6" step="0.25" min="0.5" max="48" oninput="updateAll()">
+        </label>
+      </div>
+    </div>
+  </div>
+
+  <div class="workspace">
+    <div class="summary-cards">
+      <div class="card highlight" id="card-cut">
+        <div class="card-label">Cut Stick Length</div>
+        <div class="card-val" id="val-cut">29 3/8"</div>
+        <div class="card-sub" id="sub-cut">2' 5 3/8" (Fits 10' stick)</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Total Shrink</div>
+        <div class="card-val" id="val-shrink">0"</div>
+        <div class="card-sub" id="sub-mult">Multiplier: —</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Total Gain</div>
+        <div class="card-val" id="val-gain">2 5/8"</div>
+        <div class="card-sub" id="sub-deduct">Deduct: 5"</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Bender Notch</div>
+        <div class="card-val" id="val-notch">Arrow</div>
+        <div class="card-sub" id="sub-dir">Hook toward start</div>
+      </div>
+    </div>
+
+    <div class="marks-bar" id="marks-bar"></div>
+
+    <div class="canvas-toolbar">
+      <span>Top: Flat Stick Marks &nbsp;|&nbsp; Bottom: Bent Pipe + Obstacle</span>
+      <div class="zoom-btns">
+        <button type="button" onclick="zoomCanvas(1.2)">Zoom +</button>
+        <button type="button" onclick="zoomCanvas(0.8)">Zoom −</button>
+        <button type="button" onclick="resetView()">Reset</button>
+      </div>
+    </div>
+
+    <div id="canvas-wrap">
+      <svg id="svg">
+        <g id="viewport"></g>
+      </svg>
+    </div>
+  </div>
+</div>
+<script>
+const BENDER_DATA = {
+  klein:    { 0.5: { r: 4.5, deduct: 5.0 },   0.75: { r: 5.75, deduct: 6.0 },  1: { r: 7.25, deduct: 8.0 } },
+  ideal:    { 0.5: { r: 4.375, deduct: 5.0 }, 0.75: { r: 5.625, deduct: 6.0 }, 1: { r: 7.375, deduct: 8.0 } },
+  greenlee: { 0.5: { r: 4.625, deduct: 5.0 }, 0.75: { r: 5.875, deduct: 6.0 }, 1: { r: 7.5, deduct: 8.0 } },
+  gb:       { 0.5: { r: 4.5, deduct: 5.0 },   0.75: { r: 5.75, deduct: 6.0 },  1: { r: 7.375, deduct: 8.0 } }
+};
+
+function toFraction(val) {
+  if (!isFinite(val)) return '0"';
+  const sign = val < 0 ? '-' : '';
+  const sixteenths = Math.round(Math.abs(val) * 16);
+  const whole = Math.floor(sixteenths / 16);
+  let num = sixteenths % 16;
+  let den = 16;
+  if (num === 0) return `${sign}${whole}"`;
+  while (num % 2 === 0 && den % 2 === 0) { num /= 2; den /= 2; }
+  return whole > 0 ? `${sign}${whole} ${num}/${den}"` : `${sign}${num}/${den}"`;
+}
+
+function toFeetInches(inches) {
+  const ft = Math.floor(inches / 12);
+  const rem = inches - ft * 12;
+  return ft > 0 ? `${ft}' ${toFraction(rem)}` : toFraction(rem);
+}
+
+function getShoeSpecs() {
+  const size = parseFloat(document.getElementById('pipe-size').value);
+  const brand = document.getElementById('bender-brand').value;
+  document.getElementById('custom-rad-row').style.display = brand === 'custom' ? 'block' : 'none';
+  let r, deduct;
+  if (brand === 'custom') {
+    r = parseFloat(document.getElementById('custom-radius').value) || 5;
+    deduct = size === 0.5 ? r + 0.5 : (size === 0.75 ? r + 0.25 : r + 0.75);
+  } else {
+    r = BENDER_DATA[brand][size].r;
+    deduct = BENDER_DATA[brand][size].deduct;
+  }
+  const gain90 = (2 * r) - ((Math.PI / 2) * r);
+  return { size, brand, r, deduct, gain90 };
+}
+
+function setAngle(deg) {
+  document.getElementById('bend-angle').value = deg;
+  syncAnglePills();
+  updateAll();
+}
+
+function syncAnglePills() {
+  const val = parseFloat(document.getElementById('bend-angle').value);
+  document.querySelectorAll('#angle-pills .pill').forEach(btn => {
+    btn.classList.toggle('active', Math.abs(parseFloat(btn.textContent) - val) < 0.01);
+  });
+}
+
+function onBendTypeChange() {
+  const type = document.getElementById('bend-type').value;
+  const angleInput = document.getElementById('bend-angle');
+  if (type === 'stub90' || type === 'b2b90') angleInput.value = 90;
+  else if (type === 'saddle3') angleInput.value = 45;
+  else if (angleInput.value == 90) angleInput.value = 30;
+  syncAnglePills();
+  updateAll();
+}
+
+function updateAll() {
+  const specs = getShoeSpecs();
+  document.getElementById('spec-rad').textContent = toFraction(specs.r);
+  document.getElementById('spec-deduct').textContent = toFraction(specs.deduct);
+  document.getElementById('spec-gain').textContent = toFraction(specs.gain90);
+
+  const type = document.getElementById('bend-type').value;
+  let angle = parseFloat(document.getElementById('bend-angle').value) || 30;
+  const conn = parseFloat(document.getElementById('conn-offset').value) || 0;
+  const startLeg = parseFloat(document.getElementById('start-leg').value) || 12;
+  const endLeg = parseFloat(document.getElementById('end-leg').value) || 12;
+  const obsH = parseFloat(document.getElementById('obs-height').value) || 4;
+  const obsW = parseFloat(document.getElementById('obs-width').value) || 6;
+
+  document.getElementById('obs-height').disabled = (type === 'stub90');
+  document.getElementById('obs-width').disabled = (type !== 'saddle4');
+
+  let marks = [], cutLength = 0, totalShrink = 0, totalGain = 0, totalDeg = 0;
+  let multText = '—', notchText = 'Arrow', dirText = 'Hook toward start';
+  let bendPoints = [], obsBox = null;
+
+  const rad = (deg) => deg * Math.PI / 180;
+  const bendGain = (deg) => 2 * specs.r * Math.tan(rad(deg / 2)) - (specs.r * rad(deg));
+
+  if (type === 'stub90') {
+    totalDeg = 90;
+    totalGain = specs.gain90;
+    const m1 = Math.max(0.5, startLeg - specs.deduct - conn);
+    cutLength = startLeg + endLeg - totalGain - conn;
+    marks = [{ dist: m1, label: 'Mark 1 (90°)', notch: 'Arrow', dir: 'Hook toward start' }];
+    bendPoints = [{ x: 0, y: 0 }, { x: startLeg, y: 0 }, { x: startLeg, y: -endLeg }];
+  } else if (type === 'b2b90') {
+    totalDeg = 180;
+    totalGain = specs.gain90 * 2;
+    const m1 = Math.max(0.5, startLeg - specs.deduct - conn);
+    const m2 = m1 + endLeg - specs.gain90;
+    cutLength = startLeg + endLeg + obsH - totalGain - conn;
+    marks = [
+      { dist: m1, label: 'Mark 1 (1st 90°)', notch: 'Arrow', dir: 'Hook toward start' },
+      { dist: m2, label: 'Mark 2 (Back-to-Back)', notch: 'Star / Rim', dir: 'Hook away from 1st 90°' }
+    ];
+    notchText = 'Arrow → Star';
+    dirText = 'Flip pipe for 2nd 90°';
+    bendPoints = [{ x: 0, y: 0 }, { x: 0, y: -startLeg }, { x: endLeg, y: -startLeg }, { x: endLeg, y: -startLeg + obsH }];
+  } else if (type === 'offset') {
+    const a = Math.min(60, Math.max(5, angle));
+    totalDeg = a * 2;
+    const mult = 1 / Math.sin(rad(a));
+    const travel = obsH * mult;
+    totalShrink = obsH * Math.tan(rad(a / 2));
+    totalGain = bendGain(a) * 2;
+    multText = `Mult: ${mult.toFixed(2)}×`;
+    const m1 = Math.max(0.5, startLeg + totalShrink - conn);
+    const m2 = m1 + travel;
+    const runX = obsH / Math.tan(rad(a));
+    cutLength = startLeg + runX + endLeg + totalShrink - totalGain - conn;
+    marks = [
+      { dist: m1, label: `Mark 1 (${a}° Up)`, notch: 'Arrow', dir: 'Hook toward start' },
+      { dist: m2, label: `Mark 2 (${a}° Level)`, notch: 'Arrow', dir: 'Rotate pipe 180°' }
+    ];
+    notchText = 'Arrow (Both)';
+    dirText = 'Rotate 180° on Mark 2';
+    bendPoints = [{ x: 0, y: 0 }, { x: startLeg, y: 0 }, { x: startLeg + runX, y: -obsH }, { x: startLeg + runX + endLeg, y: -obsH }];
+    obsBox = { x: startLeg + runX * 0.25, y: -obsH, w: Math.max(2, runX * 0.75), h: obsH };
+  } else if (type === 'saddle3') {
+    const centerA = angle >= 55 ? 60 : 45;
+    const outerA = centerA / 2;
+    totalDeg = centerA + outerA * 2;
+    const spacing = obsH * (1 / Math.sin(rad(outerA)));
+    totalShrink = obsH * (centerA === 60 ? 0.25 : 0.1875);
+    totalGain = bendGain(centerA) + bendGain(outerA) * 2;
+    multText = `${outerA}°/${centerA}°/${outerA}°`;
+    const centerMark = Math.max(spacing + 1, startLeg + totalShrink - conn);
+    const halfSpan = obsH / Math.tan(rad(outerA));
+    cutLength = startLeg + halfSpan * 2 + endLeg + totalShrink - totalGain - conn;
+    marks = [
+      { dist: centerMark - spacing, label: `Mark 1 (${outerA}° Side)`, notch: 'Arrow', dir: 'Rotate 180° from center' },
+      { dist: centerMark, label: `Center (${centerA}° Peak)`, notch: 'Center Notch', dir: 'Pull center first' },
+      { dist: centerMark + spacing, label: `Mark 3 (${outerA}° Side)`, notch: 'Arrow', dir: 'Rotate 180° from center' }
+    ];
+    notchText = 'Center → Arrow';
+    dirText = 'Pull center bend first';
+    bendPoints = [{ x: 0, y: 0 }, { x: startLeg, y: 0 }, { x: startLeg + halfSpan, y: -obsH }, { x: startLeg + halfSpan * 2, y: 0 }, { x: startLeg + halfSpan * 2 + endLeg, y: 0 }];
+    obsBox = { x: startLeg + halfSpan - 1.5, y: -obsH, w: 3, h: obsH };
+  } else if (type === 'saddle4') {
+    const a = Math.min(45, Math.max(10, angle));
+    totalDeg = a * 4;
+    const mult = 1 / Math.sin(rad(a));
+    const travel = obsH * mult;
+    const singleShrink = obsH * Math.tan(rad(a / 2));
+    totalShrink = singleShrink * 2;
+    totalGain = bendGain(a) * 4;
+    multText = `Mult: ${mult.toFixed(2)}×`;
+    const m1 = Math.max(0.5, startLeg + singleShrink - conn);
+    const m2 = m1 + travel;
+    const m3 = m2 + obsW + singleShrink * 2;
+    const m4 = m3 + travel;
+    const rampX = obsH / Math.tan(rad(a));
+    cutLength = startLeg + rampX * 2 + obsW + endLeg + totalShrink - totalGain - conn;
+    marks = [
+      { dist: m1, label: `Mark 1 (${a}° Up)`, notch: 'Arrow', dir: 'Hook toward start' },
+      { dist: m2, label: `Mark 2 (${a}° Top)`, notch: 'Arrow', dir: 'Rotate 180°' },
+      { dist: m3, label: `Mark 3 (${a}° Down)`, notch: 'Arrow', dir: 'Same plane as M2' },
+      { dist: m4, label: `Mark 4 (${a}° Level)`, notch: 'Arrow', dir: 'Rotate 180°' }
+    ];
+    notchText = 'Arrow (All 4)';
+    dirText = 'Two back-to-back offsets';
+    bendPoints = [{ x: 0, y: 0 }, { x: startLeg, y: 0 }, { x: startLeg + rampX, y: -obsH }, { x: startLeg + rampX + obsW, y: -obsH }, { x: startLeg + rampX * 2 + obsW, y: 0 }, { x: startLeg + rampX * 2 + obsW + endLeg, y: 0 }];
+    obsBox = { x: startLeg + rampX, y: -obsH, w: obsW, h: obsH };
+  } else if (type === 'kick90') {
+    const kickA = Math.min(45, Math.max(10, angle));
+    totalDeg = 90 + kickA;
+    const mult = 1 / Math.sin(rad(kickA));
+    totalShrink = obsH * Math.tan(rad(kickA / 2));
+    totalGain = specs.gain90 + bendGain(kickA);
+    multText = `Kick Mult: ${mult.toFixed(2)}×`;
+    const mKick = Math.max(2, startLeg - 8);
+    const m90 = Math.max(mKick + 3, startLeg + totalShrink - specs.deduct - conn);
+    cutLength = startLeg + endLeg + totalShrink - totalGain - conn;
+    marks = [
+      { dist: mKick, label: `Mark 1 (${kickA}° Kick)`, notch: 'Arrow', dir: 'Kick toward wall/box' },
+      { dist: m90, label: 'Mark 2 (90° Stub)', notch: 'Arrow', dir: 'Rotate 90° for stub-up' }
+    ];
+    notchText = 'Arrow (Both)';
+    dirText = 'Pull kick before 90°';
+    bendPoints = [{ x: 0, y: 0 }, { x: mKick, y: 0 }, { x: startLeg, y: -obsH }, { x: startLeg, y: -obsH - endLeg }];
+    obsBox = { x: mKick + 2, y: -obsH, w: Math.max(2, startLeg - mKick - 2), h: obsH };
+  }
+
+  const necBadge = document.getElementById('nec-badge');
+  necBadge.textContent = `NEC Bends: ${totalDeg}° / 360° Max`;
+  necBadge.classList.toggle('warn', totalDeg > 360);
+
+  const cardCut = document.getElementById('card-cut');
+  const overStick = cutLength > 120;
+  cardCut.className = overStick ? 'card alert' : 'card highlight';
+  document.getElementById('val-cut').textContent = toFraction(cutLength);
+  document.getElementById('sub-cut').textContent = overStick ? `${toFeetInches(cutLength)} — EXCEEDS 10' STICK!` : `${toFeetInches(cutLength)} (Fits 10' stick)`;
+  document.getElementById('val-shrink').textContent = toFraction(totalShrink);
+  document.getElementById('sub-mult').textContent = multText;
+  document.getElementById('val-gain').textContent = toFraction(totalGain);
+  document.getElementById('sub-deduct').textContent = `90° Deduct: ${toFraction(specs.deduct)}`;
+  document.getElementById('val-notch').textContent = notchText;
+  document.getElementById('sub-dir').textContent = dirText;
+
+  document.getElementById('marks-bar').innerHTML = marks.map(m => `
+    <div class="mark-chip">
+      <strong>${m.label}: ${toFraction(m.dist)}</strong>
+      <span>Align on ${m.notch} • ${m.dir}</span>
+    </div>
+  `).join('');
+
+  drawScene(cutLength, marks, bendPoints, obsBox, specs.size);
+}
+### Part 4: Visual Stick Renderer & Mobile Pinch/Pan Controls
+
+```javascript
+let viewScale = 1, viewPan = { x: 0, y: 0 };
+let isPanning = false, panStart = { x: 0, y: 0 };
+let pinchStartDist = null, pinchStartScale = 1;
+
+const svg = document.getElementById('svg');
+const viewport = document.getElementById('viewport');
+
+function applyViewportTransform() {
+  viewport.setAttribute('transform', `translate(${viewPan.x}, ${viewPan.y}) scale(${viewScale})`);
+  const wrap = document.getElementById('canvas-wrap');
+  const gridSize = 24 * viewScale;
+  wrap.style.backgroundSize = `${gridSize}px ${gridSize}px`;
+  wrap.style.backgroundPosition = `${viewPan.x}px ${viewPan.y}px`;
+}
+
+function zoomCanvas(factor) {
+  const rect = svg.getBoundingClientRect();
+  const cx = rect.width / 2, cy = rect.height / 2;
+  const newScale = Math.max(0.4, Math.min(3.0, viewScale * factor));
+  viewPan.x = cx - (cx - viewPan.x) * (newScale / viewScale);
+  viewPan.y = cy - (cy - viewPan.y) * (newScale / viewScale);
+  viewScale = newScale;
+  applyViewportTransform();
+}
+
+function resetView() {
+  viewScale = 1;
+  viewPan = { x: 0, y: 0 };
+  applyViewportTransform();
+}
+
+function drawScene(cutLength, marks, bendPoints, obsBox, pipeSize) {
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  viewport.innerHTML = '';
+
+  const rect = svg.getBoundingClientRect();
+  const W = rect.width || 600, H = rect.height || 420;
+  const pad = 36;
+  const pipePxWidth = pipeSize === 0.5 ? 7 : (pipeSize === 0.75 ? 9.5 : 12);
+
+  const flatY = 65;
+  const scaleFlat = (W - pad * 2) / Math.max(cutLength, 36);
+  const stickEndX = pad + cutLength * scaleFlat;
+
+  const flatTitle = document.createElementNS(SVG_NS, 'text');
+  flatTitle.setAttribute('x', pad);
+  flatTitle.setAttribute('y', 24);
+  flatTitle.setAttribute('fill', '#94a3b8');
+  flatTitle.setAttribute('font-size', '11');
+  flatTitle.setAttribute('font-weight', '700');
+  flatTitle.textContent = `UNBENT CUT PIPE: ${toFraction(cutLength)} (${toFeetInches(cutLength)})`;
+  viewport.appendChild(flatTitle);
+
+  const pipeBar = document.createElementNS(SVG_NS, 'line');
+  pipeBar.setAttribute('x1', pad);
+  pipeBar.setAttribute('y1', flatY);
+  pipeBar.setAttribute('x2', stickEndX);
+  pipeBar.setAttribute('y2', flatY);
+  pipeBar.setAttribute('stroke', '#94a3b8');
+  pipeBar.setAttribute('stroke-width', pipePxWidth);
+  viewport.appendChild(pipeBar);
+
+  marks.forEach((m, idx) => {
+    const mx = pad + m.dist * scaleFlat;
+    const tick = document.createElementNS(SVG_NS, 'line');
+    tick.setAttribute('x1', mx);
+    tick.setAttribute('y1', flatY - 14);
+    tick.setAttribute('x2', mx);
+    tick.setAttribute('y2', flatY + 14);
+    tick.setAttribute('stroke', '#fbbf24');
+    tick.setAttribute('stroke-width', '2.5');
+    viewport.appendChild(tick);
+
+    const lbl = document.createElementNS(SVG_NS, 'text');
+    lbl.setAttribute('x', mx);
+    lbl.setAttribute('y', idx % 2 === 0 ? flatY - 18 : flatY + 26);
+    lbl.setAttribute('text-anchor', 'middle');
+    lbl.setAttribute('fill', '#fbbf24');
+    lbl.setAttribute('font-size', '11');
+    lbl.setAttribute('font-weight', '700');
+    lbl.textContent = `${toFraction(m.dist)} (${m.notch})`;
+    viewport.appendChild(lbl);
+  });
+
+  const divLine = document.createElementNS(SVG_NS, 'line');
+  divLine.setAttribute('x1', 16);
+  divLine.setAttribute('y1', 112);
+  divLine.setAttribute('x2', W - 16);
+  divLine.setAttribute('y2', 112);
+  divLine.setAttribute('stroke', '#1e293b');
+  divLine.setAttribute('stroke-width', '1.5');
+  viewport.appendChild(divLine);
+
+  const bentTitle = document.createElementNS(SVG_NS, 'text');
+  bentTitle.setAttribute('x', pad);
+  bentTitle.setAttribute('y', 134);
+  bentTitle.setAttribute('fill', '#38bdf8');
+  bentTitle.setAttribute('font-size', '11');
+  bentTitle.setAttribute('font-weight', '700');
+  bentTitle.textContent = 'FINISHED BENT CONDUIT & OBSTACLE CLEARANCE';
+  viewport.appendChild(bentTitle);
+
+  if (bendPoints.length > 1) {
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    bendPoints.forEach(p => {
+      minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
+      minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y);
+    });
+    if (obsBox) {
+      minX = Math.min(minX, obsBox.x); maxX = Math.max(maxX, obsBox.x + obsBox.w);
+      minY = Math.min(minY, obsBox.y); maxY = Math.max(maxY, obsBox.y + obsBox.h);
+    }
+
+    const spanX = Math.max(10, maxX - minX);
+    const spanY = Math.max(10, maxY - minY);
+    const availW = W - pad * 2;
+    const availH = Math.max(140, H - 175);
+    const scaleBent = Math.min(availW / spanX, availH / spanY);
+
+    const offsetX = pad + (availW - spanX * scaleBent) / 2 - minX * scaleBent;
+    const offsetY = 152 + (availH - spanY * scaleBent) / 2 - minY * scaleBent;
+
+    if (obsBox) {
+      const ox = offsetX + obsBox.x * scaleBent;
+      const oy = offsetY + obsBox.y * scaleBent;
+      const ow = Math.max(10, obsBox.w * scaleBent);
+      const oh = Math.max(10, obsBox.h * scaleBent);
+
+      const box = document.createElementNS(SVG_NS, 'rect');
+      box.setAttribute('x', ox);
+      box.setAttribute('y', oy);
+      box.setAttribute('width', ow);
+      box.setAttribute('height', oh);
+      box.setAttribute('rx', '4');
+      box.setAttribute('fill', 'rgba(239, 68, 68, 0.22)');
+      box.setAttribute('stroke', '#ef4444');
+      box.setAttribute('stroke-width', '2');
+      box.setAttribute('stroke-dasharray', '5 4');
+      viewport.appendChild(box);
+
+      const olbl = document.createElementNS(SVG_NS, 'text');
+      olbl.setAttribute('x', ox + ow / 2);
+      olbl.setAttribute('y', oy + oh / 2 + 4);
+      olbl.setAttribute('text-anchor', 'middle');
+      olbl.setAttribute('fill', '#fca5a5');
+      olbl.setAttribute('font-size', '11');
+      olbl.setAttribute('font-weight', '700');
+      olbl.textContent = `Obstacle (${toFraction(obsBox.h)} H)`;
+      viewport.appendChild(olbl);
+    }
+
+    const ptsStr = bendPoints.map(p => `${offsetX + p.x * scaleBent},${offsetY + p.y * scaleBent}`).join(' ');
+    const shadow = document.createElementNS(SVG_NS, 'polyline');
+    shadow.setAttribute('points', ptsStr);
+    shadow.setAttribute('fill', 'none');
+    shadow.setAttribute('stroke', '#020617');
+    shadow.setAttribute('stroke-width', pipePxWidth + 4);
+    shadow.setAttribute('stroke-linejoin', 'round');
+    shadow.setAttribute('stroke-linecap', 'round');
+    viewport.appendChild(shadow);
+
+    const pipeLine = document.createElementNS(SVG_NS, 'polyline');
+    pipeLine.setAttribute('points', ptsStr);
+    pipeLine.setAttribute('fill', 'none');
+    pipeLine.setAttribute('stroke', '#38bdf8');
+    pipeLine.setAttribute('stroke-width', pipePxWidth);
+    pipeLine.setAttribute('stroke-linejoin', 'round');
+    pipeLine.setAttribute('stroke-linecap', 'round');
+    viewport.appendChild(pipeLine);
+  }
+}
+
+svg.addEventListener('mousedown', (e) => {
+  isPanning = true;
+  panStart = { x: e.clientX - viewPan.x, y: e.clientY - viewPan.y };
+});
+window.addEventListener('mousemove', (e) => {
+  if (!isPanning) return;
+  viewPan.x = e.clientX - panStart.x;
+  viewPan.y = e.clientY - panStart.y;
+  applyViewportTransform();
+});
+window.addEventListener('mouseup', () => { isPanning = false; });
+
+svg.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  zoomCanvas(e.deltaY < 0 ? 1.12 : 0.88);
+}, { passive: false });
+
+svg.addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  if (e.touches.length === 2) {
+    isPanning = false;
+    pinchStartDist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+    pinchStartScale = viewScale;
+  } else if (e.touches.length === 1) {
+    isPanning = true;
+    panStart = { x: e.touches[0].clientX - viewPan.x, y: e.touches[0].clientY - viewPan.y };
+  }
+}, { passive: false });
+
+window.addEventListener('touchmove', (e) => {
+  if (e.touches.length === 2 && pinchStartDist) {
+    e.preventDefault();
+    const dist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+    const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+    const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+    const rect = svg.getBoundingClientRect();
+    const cx = midX - rect.left, cy = midY - rect.top;
+    const newScale = Math.max(0.4, Math.min(3.0, pinchStartScale * (dist / pinchStartDist)));
+    viewPan.x = cx - (cx - viewPan.x) * (newScale / viewScale);
+    viewPan.y = cy - (cy - viewPan.y) * (newScale / viewScale);
+    viewScale = newScale;
+    applyViewportTransform();
+  } else if (e.touches.length === 1 && isPanning) {
+    e.preventDefault();
+    viewPan.x = e.touches[0].clientX - panStart.x;
+    viewPan.y = e.touches[0].clientY - panStart.y;
+    applyViewportTransform();
+  }
+}, { passive: false });
+
+window.addEventListener('touchend', () => { isPanning = false; pinchStartDist = null; });
+window.addEventListener('resize', updateAll);
+
+onBendTypeChange();
+</script>
+</body>
+</html>
