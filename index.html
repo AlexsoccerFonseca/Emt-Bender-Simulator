@@ -232,6 +232,8 @@
   <div class="hint-pill" id="hint-pill">Sketch Design ON: Draw with finger/mouse • Turn OFF to pan grid, then turn ON at green dot to extend</div>
 </div>
 <script>
+
+ //part 3
 const BENDER_DATA = {
   klein:    { 0.5: { r: 4.5, deduct: 5.0 },   0.75: { r: 5.75, deduct: 6.0 },  1: { r: 7.25, deduct: 8.0 } },
   ideal:    { 0.5: { r: 4.375, deduct: 5.0 }, 0.75: { r: 5.625, deduct: 6.0 }, 1: { r: 7.375, deduct: 8.0 } },
@@ -464,11 +466,37 @@ function getBendAngleAtVertex(vIdx) {
 
 function undoSegment() {
   if (segments.length === 0) return;
+
+  // If a specific line is selected, remove that line and reconnect the remaining pipe
+  if (selectedSegIdx !== null && segments[selectedSegIdx]) {
+    if (segments.length === 1) {
+      clearSketch();
+      return;
+    }
+    const idx = selectedSegIdx;
+    const vStart = vertices[idx];
+    const vEnd = vertices[idx + 1];
+    const dx = vEnd.x - vStart.x;
+    const dy = vEnd.y - vStart.y;
+
+    segments.splice(idx, 1);
+    vertices.splice(idx + 1, 1);
+    for (let i = idx + 1; i < vertices.length; i++) {
+      vertices[i].x -= dx;
+      vertices[i].y -= dy;
+    }
+    selectedSegIdx = null;
+    selectSegment(null);
+    recalculate();
+    return;
+  }
+
+  // Otherwise undo the most recently drawn line
   segments.pop();
   vertices.pop();
   if (segments.length === 0) vertices = [];
-  selectedSegIdx = segments.length > 0 ? segments.length - 1 : null;
-  selectSegment(selectedSegIdx);
+  selectedSegIdx = null;
+  selectSegment(null);
   recalculate();
 }
 
@@ -849,7 +877,13 @@ window.addEventListener('touchend', (e) => {
     touchStartPos = null;
   }
 });
-
+svg.addEventListener('click', () => {
+  if (selectedSegIdx !== null) {
+    selectedSegIdx = null;
+    selectSegment(null);
+    renderCanvas();
+  }
+});
 recalculate();
 </script>
 </body>
