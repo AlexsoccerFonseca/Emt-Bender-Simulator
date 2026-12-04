@@ -480,6 +480,8 @@ function clearSketch() {
   selectSegment(null);
   recalculate();
 }
+
+ // PART 4A 
 function recalculate() {
   const specs = getShoeSpecs();
   const conn = parseFloat(document.getElementById('conn-offset').value) || 0;
@@ -511,7 +513,6 @@ function recalculate() {
         let note = `${Math.round(deg * 10) / 10}° Bend`;
 
         if (Math.abs(deg - 90) <= 3) {
-          // 90° stub or back-to-back 90°
           if (i === 0) {
             markPos = Math.max(0.5, segLen - specs.deduct - conn);
             notch = 'Arrow';
@@ -522,7 +523,6 @@ function recalculate() {
             note = 'Back-to-Back 90° (Hook away)';
           }
         } else {
-          // Offset / angled bend
           const rise = segLen * Math.sin(rad(deg));
           const shrink = rise * Math.tan(rad(deg / 2));
           totalShrink += shrink;
@@ -540,12 +540,10 @@ function recalculate() {
   const requiredStick = Math.max(0, sumLegs + totalShrink - totalGain - conn);
   const sticksNeeded = requiredStick > 0 ? Math.ceil(requiredStick / 120) : 0;
 
-  // Update NEC Badge
   const necBadge = document.getElementById('nec-badge');
   necBadge.textContent = `NEC: ${Math.round(totalDeg)}° / 360°`;
   necBadge.classList.toggle('warn', totalDeg > 360);
 
-  // Update Summary Cards
   const cardTotal = document.getElementById('card-total');
   cardTotal.className = sticksNeeded > 1 ? 'card multi' : 'card highlight';
   document.getElementById('val-total').textContent = requiredStick > 0 ? toFraction(requiredStick) : '0"';
@@ -571,7 +569,6 @@ function recalculate() {
   document.getElementById('val-gain').textContent = toFraction(totalGain);
   document.getElementById('sub-shoe').textContent = `90° Deduct: ${toFraction(specs.deduct)}`;
 
-  // Update Pencil Marks Bar
   const marksBar = document.getElementById('marks-bar');
   if (marks.length === 0) {
     marksBar.innerHTML = `<div class="mark-chip"><strong>Pencil Marks</strong><span>Draw a path with bends to generate tape marks</span></div>`;
@@ -611,14 +608,14 @@ function resetView() {
   applyViewportTransform();
 }
 
-function renderCanvas() {
+ // Part 4B1
+ function renderCanvas() {
   const SVG_NS = 'http://w3.org';
   viewport.innerHTML = '';
 
   const size = parseFloat(document.getElementById('pipe-size').value);
   const strokeW = size === 0.5 ? 7 : (size === 0.75 ? 9.5 : 12);
 
-  // Render live crooked finger preview while actively drawing
   if (isDrawing && rawStroke.length > 1) {
     const rawLine = document.createElementNS(SVG_NS, 'polyline');
     rawLine.setAttribute('points', rawStroke.map(p => `${p.x},${p.y}`).join(' '));
@@ -632,7 +629,6 @@ function renderCanvas() {
 
   if (vertices.length < 2) return;
 
-  // Draw straightened conduit pipe
   const ptsStr = vertices.map(v => `${v.x},${v.y}`).join(' ');
   const shadow = document.createElementNS(SVG_NS, 'polyline');
   shadow.setAttribute('points', ptsStr);
@@ -652,7 +648,6 @@ function renderCanvas() {
   pipe.setAttribute('stroke-linecap', 'round');
   viewport.appendChild(pipe);
 
-  // Draw tappable hit zones & dimension badges on every segment
   for (let i = 0; i < segments.length; i++) {
     const v1 = vertices[i], v2 = vertices[i + 1];
     const isSel = (i === selectedSegIdx);
@@ -671,7 +666,6 @@ function renderCanvas() {
     });
     viewport.appendChild(hit);
 
-    // Dimension pill at segment midpoint
     const mx = (v1.x + v2.x) / 2;
     const my = (v1.y + v2.y) / 2;
     const badgeW = 68, badgeH = 22;
@@ -705,7 +699,6 @@ function renderCanvas() {
     viewport.appendChild(txt);
   }
 
-  // Draw bend angle labels at vertices
   for (let i = 1; i < vertices.length - 1; i++) {
     const v = vertices[i];
     const deg = Math.round(getBendAngleAtVertex(i) * 10) / 10;
@@ -721,7 +714,6 @@ function renderCanvas() {
     viewport.appendChild(bTxt);
   }
 
-  // Start node (Blue) and End Extension node (Glowing Green)
   const startNode = document.createElementNS(SVG_NS, 'circle');
   startNode.setAttribute('cx', vertices[0].x);
   startNode.setAttribute('cy', vertices[0].y);
@@ -736,115 +728,129 @@ function renderCanvas() {
   endNode.setAttribute('cx', endV.x);
   endNode.setAttribute('cy', endV.y);
   endNode.setAttribute('r', '9');
-endNode.setAttribute('fill', '#22c55e');
-endNode.setAttribute('stroke', '#ffffff');
-endNode.setAttribute('stroke-width', '2.5');
-viewport.appendChild(endNode);
+  endNode.setAttribute('fill', '#22c55e');
+  endNode.setAttribute('stroke', '#ffffff');
+  endNode.setAttribute('stroke-width', '2.5');
+  viewport.appendChild(endNode);
 }
-// Pointer & Touch Events for Sketching, Extending, Panning & Pinch Zoom
+
+
+ //Part 4B2
 let touchStartPos = null;
+
 svg.addEventListener('mousedown', (e) => {
-const world = clientToWorld(e.clientX, e.clientY);
-if (sketchMode) {
-isDrawing = true;
-rawStroke = [world];
-} else {
-isPanning = true;
-panStart = { x: e.clientX - viewPan.x, y: e.clientY - viewPan.y };
-}
+  const world = clientToWorld(e.clientX, e.clientY);
+  if (sketchMode) {
+    isDrawing = true;
+    rawStroke = [world];
+  } else {
+    isPanning = true;
+    panStart = { x: e.clientX - viewPan.x, y: e.clientY - viewPan.y };
+  }
 });
+
 window.addEventListener('mousemove', (e) => {
-if (isDrawing) {
-rawStroke.push(clientToWorld(e.clientX, e.clientY));
-renderCanvas();
-} else if (isPanning) {
-viewPan.x = e.clientX - panStart.x;
-viewPan.y = e.clientY - panStart.y;
-applyViewportTransform();
-}
+  if (isDrawing) {
+    rawStroke.push(clientToWorld(e.clientX, e.clientY));
+    renderCanvas();
+  } else if (isPanning) {
+    viewPan.x = e.clientX - panStart.x;
+    viewPan.y = e.clientY - panStart.y;
+    applyViewportTransform();
+  }
 });
+
 window.addEventListener('mouseup', () => {
-if (isDrawing) {
-isDrawing = false;
-processDrawnStroke(rawStroke);
-rawStroke = [];
-}
-isPanning = false;
+  if (isDrawing) {
+    isDrawing = false;
+    processDrawnStroke(rawStroke);
+    rawStroke = [];
+  }
+  isPanning = false;
 });
+
 svg.addEventListener('wheel', (e) => {
-e.preventDefault();
-zoomCanvas(e.deltaY < 0 ? 1.12 : 0.88);
+  e.preventDefault();
+  zoomCanvas(e.deltaY < 0 ? 1.12 : 0.88);
 }, { passive: false });
+
 svg.addEventListener('touchstart', (e) => {
-e.preventDefault();
-if (e.touches.length === 2) {
-isDrawing = false;
-isPanning = false;
-pinchStartDist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
-pinchStartScale = viewScale;
-return;
-}
-if (e.touches.length !== 1) return;
-const t = e.touches[0];
-touchStartPos = { x: t.clientX, y: t.clientY };
-const world = clientToWorld(t.clientX, t.clientY);
-if (sketchMode) {
-isDrawing = true;
-rawStroke = [world];
-} else {
-isPanning = true;
-panStart = { x: t.clientX - viewPan.x, y: t.clientY - viewPan.y };
-}
+  e.preventDefault();
+  if (e.touches.length === 2) {
+    isDrawing = false;
+    isPanning = false;
+    pinchStartDist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+    pinchStartScale = viewScale;
+    return;
+  }
+  if (e.touches.length !== 1) return;
+  const t = e.touches[0];
+  touchStartPos = { x: t.clientX, y: t.clientY };
+  const world = clientToWorld(t.clientX, t.clientY);
+  if (sketchMode) {
+    isDrawing = true;
+    rawStroke = [world];
+  } else {
+    isPanning = true;
+    panStart = { x: t.clientX - viewPan.x, y: t.clientY - viewPan.y };
+  }
 }, { passive: false });
+
 window.addEventListener('touchmove', (e) => {
-if (e.touches.length === 2 && pinchStartDist) {
-e.preventDefault();
-const dist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
-const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
-const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
-const rect = svg.getBoundingClientRect();
-const cx = midX - rect.left, cy = midY - rect.top;
-const newScale = Math.max(0.35, Math.min(3.0, pinchStartScale * (dist / pinchStartDist)));
-viewPan.x = cx - (cx - viewPan.x) * (newScale / viewScale);
-viewPan.y = cy - (cy - viewPan.y) * (newScale / viewScale);
-viewScale = newScale;
-applyViewportTransform();
-return;
-}
-if (e.touches.length !== 1) return;
-const t = e.touches[0];
-if (isDrawing) {
-e.preventDefault();
-rawStroke.push(clientToWorld(t.clientX, t.clientY));
-renderCanvas();
-} else if (isPanning) {
-e.preventDefault();
-viewPan.x = t.clientX - panStart.x;
-viewPan.y = t.clientY - panStart.y;
-applyViewportTransform();
-}
+  if (e.touches.length === 2 && pinchStartDist) {
+    e.preventDefault();
+    const dist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+    const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+    const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+    const rect = svg.getBoundingClientRect();
+    const cx = midX - rect.left, cy = midY - rect.top;
+    const newScale = Math.max(0.35, Math.min(3.0, pinchStartScale * (dist / pinchStartDist)));
+    viewPan.x = cx - (cx - viewPan.x) * (newScale / viewScale);
+    viewPan.y = cy - (cy - viewPan.y) * (newScale / viewScale);
+    viewScale = newScale;
+    applyViewportTransform();
+    return;
+  }
+  if (e.touches.length !== 1) return;
+  const t = e.touches[0];
+  if (isDrawing) {
+    e.preventDefault();
+    rawStroke.push(clientToWorld(t.clientX, t.clientY));
+    renderCanvas();
+  } else if (isPanning) {
+    e.preventDefault();
+    viewPan.x = t.clientX - panStart.x;
+    viewPan.y = t.clientY - panStart.y;
+    applyViewportTransform();
+  }
 }, { passive: false });
+
 window.addEventListener('touchend', (e) => {
-pinchStartDist = null;
-const t = e.changedTouches[0];
-if (isDrawing) {
-isDrawing = false;
-if (rawStroke.length > 2) {
-processDrawnStroke(rawStroke);
-}
-rawStroke = [];
-}
-isPanning = false;
-// Support tapping dimension pills even while Sketch Design is ON
-if (t && touchStartPos) {
-const dist = Math.hypot(t.clientX - touchStartPos.x, t.clientY - touchStartPos.y);
-if (dist < 10) {
-const target = document.elementFromPoint(t.clientX, t.clientY);
-if (target && target.dispatchEvent) {
-target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: t.clientX, clientY: t.clientY }));
-}
-}
-touchStartPos = null;
-}
+  pinchStartDist = null;
+  const t = e.changedTouches[0];
+  if (isDrawing) {
+    isDrawing = false;
+    if (rawStroke.length > 2) {
+      processDrawnStroke(rawStroke);
+    }
+    rawStroke = [];
+  }
+  isPanning = false;
+
+  if (t && touchStartPos) {
+    const dist = Math.hypot(t.clientX - touchStartPos.x, t.clientY - touchStartPos.y);
+    if (dist < 10) {
+      const target = document.elementFromPoint(t.clientX, t.clientY);
+      if (target && target.dispatchEvent) {
+        target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: t.clientX, clientY: t.clientY }));
+      }
+    }
+    touchStartPos = null;
+  }
 });
+
 recalculate();
+</script>
+</body>
+</html>
+
